@@ -57,7 +57,7 @@ function quik {
     # to change to.
     DIR="$(echo -e -n "${OUTPUT}" | ${PY_PARSE} --cd)"
     echo -e -n "$(echo -n "${OUTPUT}" | ${PY_PARSE} --output)"
-    if  [[ $param = *[!\ ]* ]] # output is anything other than whitespace
+    if  [[ $DIR = *[!\ ]* ]] # output is anything other than whitespace
     then
         cd "${DIR}"
     fi
