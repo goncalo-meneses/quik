@@ -119,7 +119,7 @@ if __name__ == '__main__':
         grammar_graph = Graph('root')
         grammar_graph.memoize_tree('aliases', [alias for alias in aliases()])
         grammar_graph.memoize_tree('cmds',
-                ['add', '--list', 'get', 'edit', 'remove', 
+                ['add', '--list', 'get', 'edit', 'remove', 'mv', 'cp',
                     '--help', '-h'])
         grammar_graph.connect('root', 'aliases')
         grammar_graph.connect('root', 'cmds')
@@ -129,6 +129,10 @@ if __name__ == '__main__':
         grammar_graph.connect('--force', 'aliases')
         grammar_graph.connect('edit', 'aliases')
         grammar_graph.connect('remove', 'aliases')
+        grammar_graph.connect('mv', 'aliases')
+        grammar_graph.connect('cp', '-r')
+        grammar_graph.connect('cp', 'aliases')
+        grammar_graph.connect('-r', 'aliases')
         
         grammar_graph.alias('root', 'quik')
         if arguments['--alias'] is not None:

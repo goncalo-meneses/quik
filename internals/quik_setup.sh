@@ -56,7 +56,10 @@ function quik {
     # If the `--cd` mode output is empty, that means that there is no directory
     # to change to.
     DIR="$(echo -e -n "${OUTPUT}" | ${PY_PARSE} --cd)"
-    echo -e -n "$(echo -n "${OUTPUT}" | ${PY_PARSE} --output)"
+    PARSED_OUTPUT="$(echo -n "${OUTPUT}" | ${PY_PARSE} --output)"
+    if [ -n "$PARSED_OUTPUT" ]; then
+        echo -e "$PARSED_OUTPUT"
+    fi
     if  [[ $DIR = *[!\ ]* ]] # output is anything other than whitespace
     then
         cd "${DIR}"

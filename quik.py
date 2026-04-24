@@ -4,23 +4,31 @@
 
 Usage:
     quik <alias>
-    quik add [--force] <alias> <path> 
+    quik add [--force] <alias> <path>
     quik add <alias>
     quik --list
     quik get <alias>
     quik edit [--force] <alias> <new_path>
     quik remove <alias>
+    quik mv <paths>...
+    quik cp [-r] <paths>...
     quik --help | -h
 
 Options:
     -h --help           Show this screen.
     --force             Ignore whether target directory exists.
     --list              List the existing aliases.
+    -r                  Recursively copy directories (for `cp`).
+
+Notes:
+    For `mv` and `cp`, <target> is either an alias (e.g. `proj`) or
+    an alias with a subpath (e.g. `proj:src/utils`).
 """
 
 import os
 import os.path
 import json
+import shutil
 import sys
 from internals.docopt import docopt
 from internals.version import JSON_VERSION, QUIK_VERSION
@@ -87,10 +95,47 @@ CD_ALIAS_SUGGEST = lambda typo, suggestions: f"""{typo} is not defined.
 Did you mean one of
 {suggestions}
 ?"""
+MV_BAD_TARGET_ALIAS = lambda alias: f"""Target alias {alias} is not defined.
+Call `quik --list` for a list of defined aliases."""
+MV_BAD_TARGET_SUBPATH = lambda full_path: f"""Target directory does not exist:
+{full_path}"""
+MV_BAD_SOURCE = lambda source: f"""Source does not exist: {source}
+Skipping."""
+MV_FEEDBACK = lambda source, dest: f"""Moved {ALIAS_ASSIGN(source, dest)}"""
+CP_FEEDBACK = lambda source, dest: f"""Copied {ALIAS_ASSIGN(source, dest)}"""
+CP_DIR_NO_R = lambda source: f"""{source} is a directory.
+Use `-r` to copy directories recursively."""
+RESERVED_NAMES = {
+    'add', 'get', 'edit', 'remove', 'mv', 'cp',
+    '--list', '--help', '-h', '--force', '-r',
+}
+RESERVED_ALIAS = lambda name: f"""{name} is a reserved command name and cannot be used as an alias.
+Reserved names: {', '.join(sorted(RESERVED_NAMES))}"""
 
 
 def err_print(msg):
     print(msg, file=sys.stderr)
+
+
+def resolve_target(target, alias):
+    """Resolve `<alias>` or `<alias>:<subpath>` to an absolute directory path.
+
+    Returns the resolved path on success or None on failure (after printing an error to stderr).
+    """
+    if ':' in target:
+        alias_name, subpath = target.split(':', 1)
+    else:
+        alias_name, subpath = target, ''
+    if alias_name not in alias:
+        err_print(MV_BAD_TARGET_ALIAS(alias_name))
+        return None
+    resolved = alias[alias_name]
+    if subpath:
+        resolved = os.path.join(resolved, subpath)
+    if not os.path.isdir(resolved):
+        err_print(MV_BAD_TARGET_SUBPATH(resolved))
+        return None
+    return resolved
 
 def get_quik_json_loc():
     return os.environ.get("QUIK_JSON",
@@ -181,6 +226,11 @@ if __name__ == '__main__':
         new_alias = arguments['<alias>']
         force = arguments['--force']
 
+        # Reject reserved command names
+        if new_alias in RESERVED_NAMES:
+            err_print(RESERVED_ALIAS(new_alias))
+            exit(1)
+
         # Don't allow non existing directories
         if not os.path.exists(directory) and not force:
             err_print(NEW_DIR_NO_EXIST(user_dir, directory))
@@ -260,9 +310,51 @@ if __name__ == '__main__':
         with open(quik_json_loc, 'w') as quik_json_io:
             json.dump(quik_json, quik_json_io)
         exit(0)
+    elif arguments['mv'] or arguments['cp']:
+        paths = arguments['<paths>']
+        if len(paths) < 2:
+            err_print("mv/cp require at least one source and a target.\n"
+                      "Usage: quik mv <source>... <target>\n"
+                      "       quik cp [-r] <source>... <target>")
+            exit(1)
+        target = paths[-1]
+        sources = paths[:-1]
+
+        target_dir = resolve_target(target, alias)
+        if target_dir is None:
+            exit(1)
+
+        had_error = False
+        for source in sources:
+            if not os.path.exists(source):
+                err_print(MV_BAD_SOURCE(source))
+                had_error = True
+                continue
+
+            dest = os.path.join(target_dir, os.path.basename(os.path.normpath(source)))
+
+            if arguments['mv']:
+                shutil.move(source, target_dir)
+                print(MV_FEEDBACK(source, dest))
+            else:
+                if os.path.isdir(source):
+                    if not arguments['-r']:
+                        err_print(CP_DIR_NO_R(source))
+                        had_error = True
+                        continue
+                    shutil.copytree(source, dest)
+                else:
+                    shutil.copy2(source, target_dir)
+                print(CP_FEEDBACK(source, dest))
+
+        exit(1 if had_error else 0)
     else:
         # Normal operation (cd) mode
-        cd_alias = arguments['<alias>']
+        raw = arguments['<alias>']
+        if ':' in raw:
+            cd_alias, subpath = raw.split(':', 1)
+        else:
+            cd_alias, subpath = raw, ''
 
         if cd_alias not in alias:
             # Maybe the user missed a key
@@ -279,7 +371,14 @@ if __name__ == '__main__':
                 else:
                     err_print(CD_NO_ALIAS(cd_alias))
                 exit(1)
-        
+
+        resolved = alias[cd_alias]
+        if subpath:
+            resolved = os.path.normpath(os.path.join(resolved, subpath))
+            if not os.path.isdir(resolved):
+                err_print(MV_BAD_TARGET_SUBPATH(resolved))
+                exit(1)
+
         # The bash extension will handle it from here.
-        print(f"+cd \"{alias[cd_alias]}\"")
+        print(f"+cd \"{resolved}\"")
         exit(0)
